@@ -1,6 +1,11 @@
-import { Component, ChangeDetectionStrategy } from '@angular/core';
-import { inject } from '@angular/core';
+import { Component, ChangeDetectionStrategy, inject, computed } from '@angular/core';
 import { AudioEngineApi } from '../services/audio-engine.service';
+
+export interface TapeCellView {
+  value: number;
+  emitted: boolean;
+  isHead: boolean;
+}
 
 @Component({
   selector: 'viewer',
@@ -23,6 +28,24 @@ export class Viewer {
       // Valor para cada celda
       return 0;
     });
+  });
+
+  public readonly gridView = computed<TapeCellView[][]>(() => {
+    const liveMap = this.audioEngine.liveTapeCells();
+    const emittedMap = this.audioEngine.emittedCells();
+    const head = this.audioEngine.activeHead();
+    const hasLive = liveMap.size > 0;
+
+    return this.gridData.map((row, rIndex) =>
+      row.map((baseValue, cIndex) => {
+        const key = `${rIndex}-${cIndex}`;
+        const value = hasLive ? (liveMap.get(key) ?? 0) : baseValue;
+        const emitted = (emittedMap.get(key) ?? 0) > 0;
+        const isHead = head !== null && head[0] === rIndex && head[1] === cIndex;
+
+        return { value, emitted, isHead };
+      })
+    );
   });
 
   setData(rIndex: number, cIndex: number, value: number) {

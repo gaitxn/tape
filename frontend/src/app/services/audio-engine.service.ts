@@ -30,6 +30,48 @@ export class AudioEngineApi implements OnDestroy {
 
   private playableEvents: (AudioEvent & { note: string })[] = [];
 
+  private readonly onVisibilityChange = () => {
+    if (document.hidden) {
+      // Evita que queden celdas encendidas si el navegador pausa/retrasa rAF en segundo plano
+      this.emittedCells.set(new Map());
+    } else if (this.playbackState() === 'playing') {
+      // Al volver, resincroniza el snapshot de la cinta al tiempo actual del Transport
+      const currentSec = Tone.getTransport().seconds;
+      this.syncStateToTime(currentSec);
+    }
+  };
+
+  constructor() {
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.onVisibilityChange);
+    }
+  }
+
+  private getStepAtTime(seconds: number): number {
+    if (this.playableEvents.length === 0) {
+      return this.tapeHistory[0]?.step ?? 0;
+    }
+
+    let matchedStep = this.tapeHistory[0]?.step ?? 0;
+
+    for (const ev of this.playableEvents) {
+      if (ev.time <= seconds) {
+        matchedStep = ev.step;
+      } else {
+        break;
+      }
+    }
+
+    return matchedStep;
+  }
+
+  private syncStateToTime(seconds: number): void {
+    const step = this.getStepAtTime(seconds);
+    this.currentStep.set(step);
+    this.emittedCells.set(new Map());
+    this.applyTapeSnapshotAtStep(step);
+  }
+
   public getEvents(): AudioEvent[] {
     return this.playableEvents;
   }
@@ -70,29 +112,25 @@ export class AudioEngineApi implements OnDestroy {
       const synth = this.getOrCreateSynthForTrack(event.track);
       synth.triggerAttackRelease(event.note, durationSec, time);
 
-      // 1. Actualizar valores de la cinta (tapeHistory) hasta este step
-      Tone.getDraw().schedule(() => {
-        this.currentStep.set(event.step);
-        // 1. Primero actualiza los números en la cinta hasta este step
-        this.applyTapeSnapshotAtStep(event.step);
-      
-        // 2. Después ilumina la celda emitida (ya mostrará el valor escrito, no 0)
-        const pos = event.position ?? this.findPositionForEvent(event);
-        if (pos) {
-          const cellKey = `${pos[0]}-${pos[1]}`;
+      const pos = event.position ?? this.findPositionForEvent(event);
+      const cellKey = pos ? `${pos[0]}-${pos[1]}` : null;
+      const offDelaySec = Math.max(0.03, durationSec * 0.85);
+
+      if (cellKey) {
+        Tone.getDraw().schedule(() => {
+          if (this.playbackState() !== 'playing') return;
+
+          this.currentStep.set(event.step);
+          this.applyTapeSnapshotAtStep(event.step);
+
           this.emittedCells.update((prev) => {
             const next = new Map(prev);
             next.set(cellKey, (next.get(cellKey) ?? 0) + 1);
             return next;
           });
-        }
-      }, time);
+        }, time);
 
-      // 2. Apagar exactamente esta emisión al terminar su duración
-      Tone.getDraw().schedule(() => {
-        const pos = event.position ?? this.findPositionForEvent(event);
-        if (pos) {
-          const cellKey = `${pos[0]}-${pos[1]}`;
+        Tone.getDraw().schedule(() => {
           this.emittedCells.update((prev) => {
             const next = new Map(prev);
             const count = (next.get(cellKey) ?? 1) - 1;
@@ -103,9 +141,8 @@ export class AudioEngineApi implements OnDestroy {
             }
             return next;
           });
-        }
-      }, time + Math.max(0.05, durationSec * 0.9)); // 90% de duración para que se note el parpadeo entre notas repetidas
-
+        }, time + offDelaySec);
+      }
     }, this.playableEvents.map((ev) => [ev.time, ev]));
 
     this.scheduledPart.start(0);

@@ -32,7 +32,7 @@
     cursor: pointer;
     user-select: none;
     white-space: nowrap;
-    transition: all 0.15s ease-in-out;
+    transition: none;
 }
 
 .scrollable-table td:hover {
@@ -44,7 +44,7 @@
     background-color: #0284c7;
     border-color: #38bdf8;
     color: #ffffff;
-    box-shadow: 0 0 12px rgba(56, 189, 248, 0.5);
+    box-shadow: none;
     font-weight: 600;
 }
 
